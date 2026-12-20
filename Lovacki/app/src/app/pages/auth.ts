@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ClubFacade } from '../application/club-facade';
+import { Member } from '../core/models';
 import { LanguageButton } from '../ui/language-button';
 
 @Component({
@@ -20,43 +21,42 @@ import { LanguageButton } from '../ui/language-button';
         <p>{{ s().splashClub }}</p>
       </div>
       <form [formGroup]="form" (ngSubmit)="submit()">
-        @if (register()) {
-          <label>
-            <span>{{ s().firstName }}</span>
-            <input formControlName="firstName" autocomplete="given-name" />
-          </label>
-          <label>
-            <span>{{ s().lastName }}</span>
-            <input formControlName="lastName" autocomplete="family-name" />
-          </label>
-        }
+        <label>
+          <span>{{ s().firstName }}</span>
+          <input formControlName="firstName" autocomplete="given-name" />
+        </label>
+        <label>
+          <span>{{ s().lastName }}</span>
+          <input formControlName="lastName" autocomplete="family-name" />
+        </label>
         <label>
           <span>{{ s().licenseNumber }}</span>
           <input formControlName="licenseNumber" autocomplete="username" />
         </label>
-        <label>
-          <span>{{ s().password }}</span>
-          <input formControlName="password" type="password" autocomplete="current-password" />
-        </label>
-        @if (register()) {
+        @if (step() === 'password') {
+          <label>
+            <span>{{ s().password }}</span>
+            <input formControlName="password" type="password" autocomplete="current-password" />
+          </label>
+        }
+        @if (step() === 'create') {
+          <p class="hint">{{ s().createPasswordBody }}</p>
+          <label>
+            <span>{{ s().password }}</span>
+            <input formControlName="password" type="password" autocomplete="new-password" />
+          </label>
           <label>
             <span>{{ s().confirmPassword }}</span>
             <input formControlName="confirm" type="password" autocomplete="new-password" />
           </label>
-          <label>
-            <span>{{ s().adminCode }}</span>
-            <input formControlName="adminCode" autocomplete="off" />
-          </label>
-          <p class="hint">{{ s().adminCodeHint }}</p>
         }
         @if (club.state().authError; as error) {
           <p class="error" role="alert">{{ error }}</p>
         }
-        <button class="primary" type="submit">{{ register() ? s().createAccount : s().login }}</button>
+        <button class="primary" type="submit">
+          {{ step() === 'create' ? s().createPassword : s().login }}
+        </button>
       </form>
-      <button class="link" type="button" (click)="register.set(!register())">
-        {{ register() ? s().haveAccount : s().noAccount }}
-      </button>
       <p class="seed">{{ s().seedHint }}</p>
       </div>
     </section>
@@ -67,29 +67,40 @@ export class AuthPage {
   readonly club = inject(ClubFacade);
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
-  readonly register = signal(false);
+  readonly step = signal<'identity' | 'create' | 'password'>('identity');
   readonly s = this.club.strings;
   readonly form = this.fb.nonNullable.group({
-    firstName: [''],
-    lastName: [''],
+    firstName: ['', Validators.required],
+    lastName: ['', Validators.required],
     licenseNumber: ['', Validators.required],
-    password: ['', Validators.required],
+    password: [''],
     confirm: [''],
-    adminCode: [''],
   });
+  private member: Member | null = null;
 
   async submit(): Promise<void> {
     const value = this.form.getRawValue();
-    const ok = this.register()
-      ? await this.club.register(
-          value.firstName,
-          value.lastName,
-          value.licenseNumber,
-          value.password,
-          value.confirm,
-          value.adminCode,
-        )
-      : await this.club.login(value.licenseNumber, value.password);
+    if (this.step() === 'identity') {
+      const member = await this.club.findLoginMember(
+        value.firstName,
+        value.lastName,
+        value.licenseNumber,
+      );
+      if (!member) {
+        return;
+      }
+      this.member = member;
+      this.step.set(this.club.memberHasPassword(member) ? 'password' : 'create');
+      return;
+    }
+    if (!this.member) {
+      this.step.set('identity');
+      return;
+    }
+    const ok =
+      this.step() === 'create'
+        ? await this.club.createPassword(this.member, value.password, value.confirm)
+        : await this.club.login(this.member, value.password);
     if (ok) {
       await this.router.navigateByUrl('/map');
     }

@@ -88,6 +88,11 @@ export interface Strings {
   errorLicenseBlank: string;
   errorLicenseShort: string;
   errorLicenseTaken: string;
+  errorNotMember: string;
+  createPassword: string;
+  createPasswordBody: string;
+  addMember: string;
+  resetPassword: string;
   splashClub: string;
   addHunting: string;
   addFeeding: string;
@@ -239,6 +244,11 @@ const EN: Strings = {
   errorLicenseBlank: 'Enter your hunting license number.',
   errorLicenseShort: 'License number must be at least 3 characters.',
   errorLicenseTaken: 'That hunting license is already registered.',
+  errorNotMember: 'These details do not match a club member.',
+  createPassword: 'Create password',
+  createPasswordBody: 'This is your first login. Create a password for later sign-ins.',
+  addMember: 'Add member',
+  resetPassword: 'Reset password',
   splashClub: 'Hunting club Patka',
   addHunting: 'Add hunting stand',
   addFeeding: 'Add feeding stand',
@@ -393,6 +403,11 @@ const HR: Strings = {
   errorLicenseBlank: 'Unesi broj lovačke iskaznice.',
   errorLicenseShort: 'Broj iskaznice mora imati najmanje 3 znaka.',
   errorLicenseTaken: 'Ta lovačka iskaznica je već registrirana.',
+  errorNotMember: 'Ovi podaci ne odgovaraju članu društva.',
+  createPassword: 'Kreiraj lozinku',
+  createPasswordBody: 'Ovo je prva prijava. Kreiraj lozinku za sljedeće prijave.',
+  addMember: 'Dodaj člana',
+  resetPassword: 'Poništi lozinku',
   splashClub: 'Lovačko društvo Patka',
   addHunting: 'Dodaj čeku',
   addFeeding: 'Dodaj hranilište',

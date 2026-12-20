@@ -258,3 +258,27 @@ export function ownHuntingStandIds(state: ClubState): string[] {
 export function normalizeLicense(value: string): string {
   return value.trim().toLowerCase();
 }
+
+export function sameText(left: string, right: string): boolean {
+  return left.trim().replace(/\s+/g, ' ').toLowerCase() === right.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export function findClubMember(
+  members: readonly Member[],
+  firstName: string,
+  lastName: string,
+  licenseNumber: string,
+): Member | null {
+  const license = normalizeLicense(licenseNumber);
+  return (
+    members.find((member) => {
+      if (normalizeLicense(member.licenseNumber) !== license) {
+        return false;
+      }
+      if (!sameText(member.firstName, firstName)) {
+        return false;
+      }
+      return !member.lastName.trim() || sameText(member.lastName, lastName);
+    }) ?? null
+  );
+}

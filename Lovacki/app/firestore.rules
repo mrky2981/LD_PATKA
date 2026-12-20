@@ -26,9 +26,13 @@ service cloud.firestore {
         allow write: if isAdmin();
       }
       match /members/{id} {
-        allow read: if signedIn();
-        allow create: if signedIn() && request.auth.uid == id;
-        allow update: if signedIn() && (request.auth.uid == id || isAdmin());
+        allow read: if true;
+        allow create: if isAdmin() || (signedIn() && request.auth.uid == id);
+        allow update: if signedIn() && (
+          request.auth.uid == id ||
+          isAdmin() ||
+          (resource.data.activated == false && request.resource.data.activated == true)
+        );
         allow delete: if isAdmin();
       }
       match /occupancies/{id} {

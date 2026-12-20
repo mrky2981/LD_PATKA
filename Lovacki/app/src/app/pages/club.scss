@@ -65,6 +65,22 @@ small {
   cursor: pointer;
 }
 
+.member-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.member-form input {
+  width: 100%;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--cream) 40%, transparent);
+  border-radius: 10px;
+  color: var(--cream);
+  padding: 10px 12px;
+  font: inherit;
+}
+
 .member {
   display: grid;
   margin-top: 12px;

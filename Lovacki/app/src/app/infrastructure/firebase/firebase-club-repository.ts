@@ -20,8 +20,8 @@ import {
   Sighting,
   Stand,
   StandCatalog,
+  findClubMember,
   licenseEmail,
-  memberDisplayName,
 } from '../../domain';
 import { AuthSession, ClubRepository, Unsubscribe } from '../../application/ports';
 import {
@@ -79,7 +79,7 @@ export class FirebaseClubRepository implements ClubRepository {
       ]);
       const removedStandIds = (meta.data()?.['removedStandIds'] as string[] | undefined) ?? [];
       return {
-        users,
+        users: users.filter((member) => !(member as Member & { migratedTo?: string }).migratedTo),
         occupancies,
         sightings,
         claimEvents,
@@ -156,7 +156,9 @@ export class FirebaseClubRepository implements ClubRepository {
       this.listen<Sighting>('sightings', (sightings) => onChange({ sightings })),
       this.listen<ClaimEvent>('claimEvents', (claimEvents) => onChange({ claimEvents })),
       this.listen<DuckSignup>('duckSignups', (duckSignups) => onChange({ duckSignups })),
-      this.listen<Member>('members', (users) => onChange({ users })),
+      this.listen<Member & { migratedTo?: string }>('members', (users) =>
+        onChange({ users: users.filter((member) => !member.migratedTo) }),
+      ),
       this.listen<Stand>('stands', (allStands) => onChange({ allStands })),
       onSnapshot(doc(this.db, CLUB_ROOT), (snap) => {
         onChange({
@@ -202,58 +204,56 @@ export class FirebaseClubRepository implements ClubRepository {
 export class FirebaseAuthSession implements AuthSession {
   private readonly db = firebaseFirestore();
 
-  async login(licenseNumber: string, password: string, _members: Member[]): Promise<Member> {
+  async findMember(
+    firstName: string,
+    lastName: string,
+    licenseNumber: string,
+    members: Member[],
+  ): Promise<Member | null> {
+    const source = members.length ? members : await this.readMembers();
+    return findClubMember(source, firstName, lastName, licenseNumber);
+  }
+
+  hasPassword(member: Member): boolean {
+    return member.activated !== false;
+  }
+
+  async setPassword(member: Member, password: string): Promise<Member> {
+    const cred = await createUserWithEmailAndPassword(
+      firebaseAuth(),
+      licenseEmail(member.licenseNumber),
+      password,
+    );
+    const activated: Member = { ...member, id: cred.user.uid, activated: true };
+    await setDoc(doc(this.db, `${CLUB_ROOT}/members/${activated.id}`), stripUndefined(activated));
+    if (member.id !== activated.id) {
+      await setDoc(
+        doc(this.db, `${CLUB_ROOT}/members/${member.id}`),
+        { activated: true, migratedTo: activated.id },
+        { merge: true },
+      );
+    }
+    return activated;
+  }
+
+  async login(member: Member, password: string): Promise<Member> {
     const cred = await signInWithEmailAndPassword(
       firebaseAuth(),
-      licenseEmail(licenseNumber),
+      licenseEmail(member.licenseNumber),
       password,
     );
     return this.readMember(cred.user.uid);
   }
 
-  async register(input: {
-    firstName: string;
-    lastName: string;
-    licenseNumber: string;
-    password: string;
-    role: Member['role'];
-    members: Member[];
-  }): Promise<Member> {
-    if (
-      input.members.some(
-        (user) => user.licenseNumber.trim().toLowerCase() === input.licenseNumber.trim().toLowerCase(),
-      )
-    ) {
-      throw new Error('license-taken');
-    }
-    try {
-      const cred = await createUserWithEmailAndPassword(
-        firebaseAuth(),
-        licenseEmail(input.licenseNumber),
-        input.password,
-      );
-      const member: Member = {
-        id: cred.user.uid,
-        firstName: input.firstName.trim(),
-        lastName: input.lastName.trim(),
-        displayName: memberDisplayName(input.firstName, input.lastName),
-        licenseNumber: input.licenseNumber.trim(),
-        role: input.role,
-        status: 'MEMBER',
-      };
-      await setDoc(doc(this.db, `${CLUB_ROOT}/members/${member.id}`), stripUndefined(member));
-      return member;
-    } catch (error) {
-      const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
-      if (code === 'auth/email-already-in-use') {
-        throw new Error('license-taken');
-      }
-      throw error;
-    }
-  }
-
   async logout(): Promise<void> {
     await signOut(firebaseAuth());
+  }
+
+  private async readMembers(): Promise<Member[]> {
+    const snap = await getDocs(collection(this.db, `${CLUB_ROOT}/members`));
+    return snap.docs
+      .map((item) => item.data() as Member & { migratedTo?: string })
+      .filter((member) => !member.migratedTo);
   }
 
   private async readMember(uid: string): Promise<Member> {

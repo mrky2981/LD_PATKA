@@ -21,14 +21,14 @@ export interface ClubRepository {
 }
 
 export interface AuthSession {
-  login(licenseNumber: string, password: string, members: Member[]): Promise<Member>;
-  register(input: {
-    firstName: string;
-    lastName: string;
-    licenseNumber: string;
-    password: string;
-    role: Member['role'];
-    members: Member[];
-  }): Promise<Member>;
+  findMember(
+    firstName: string,
+    lastName: string,
+    licenseNumber: string,
+    members: Member[],
+  ): Promise<Member | null>;
+  hasPassword(member: Member): boolean;
+  setPassword(member: Member, password: string): Promise<Member>;
+  login(member: Member, password: string): Promise<Member>;
   logout(): Promise<void>;
 }

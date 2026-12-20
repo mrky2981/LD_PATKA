@@ -3,7 +3,6 @@ import { hashPassword, newId } from '../core/crypto';
 import { currentHuntingDay, nextResetLabel } from '../core/hunting-day';
 import { stringsFor } from '../core/l10n';
 import {
-  ADMIN_INVITE_CODE,
   Animal,
   AppLang,
   ClaimEvent,
@@ -68,6 +67,9 @@ export class ClubFacade {
       if (users.length === 0 && !environment.useFirebase) {
         users = [await seedLocalAdmin()];
       }
+      const withMember = environment.useFirebase ? users : ensureLocalMember(users);
+      const memberAdded = withMember.length !== users.length;
+      users = withMember;
       const current = users.find((user) => user.id === saved.currentUserId) ?? null;
       const custom = saved.customStands ?? [];
       const removed = saved.removedStandIds ?? [];
@@ -89,6 +91,9 @@ export class ClubFacade {
         splashDone: false,
       });
       document.documentElement.lang = saved.language === 'hr' ? 'hr' : 'en';
+      if (memberAdded) {
+        await this.persist();
+      }
       this.attachWatch();
     } catch (error) {
       console.error(error);
@@ -109,9 +114,37 @@ export class ClubFacade {
     this.commit((state) => ({ ...state, language: lang, authError: null }));
   }
 
-  async login(licenseNumber: string, password: string): Promise<boolean> {
+  async findLoginMember(
+    firstName: string,
+    lastName: string,
+    licenseNumber: string,
+  ): Promise<Member | null> {
+    const s = this.strings();
+    if (!firstName.trim() || !lastName.trim() || !licenseNumber.trim()) {
+      this.fail(s.errorBlank);
+      return null;
+    }
+    const member = await this.auth.findMember(
+      firstName,
+      lastName,
+      licenseNumber,
+      this.store().users,
+    );
+    if (!member) {
+      this.fail(s.errorNotMember);
+      return null;
+    }
+    this.store.update((state) => ({ ...state, authError: null }));
+    return member;
+  }
+
+  memberHasPassword(member: Member): boolean {
+    return this.auth.hasPassword(member);
+  }
+
+  async login(member: Member, password: string): Promise<boolean> {
     try {
-      const user = await this.auth.login(licenseNumber, password, this.store().users);
+      const user = await this.auth.login(member, password);
       this.adopt(user);
       await this.persist();
       this.attachWatch();
@@ -125,24 +158,10 @@ export class ClubFacade {
     }
   }
 
-  async register(
-    firstName: string,
-    lastName: string,
-    licenseNumber: string,
-    password: string,
-    confirm: string,
-    adminCode: string,
-  ): Promise<boolean> {
+  async createPassword(member: Member, password: string, confirm: string): Promise<boolean> {
     const s = this.strings();
-    const license = licenseNumber.trim();
-    if (!firstName.trim() || !lastName.trim() || !password) {
+    if (!password) {
       return this.fail(s.errorBlank);
-    }
-    if (!license) {
-      return this.fail(s.errorLicenseBlank);
-    }
-    if (license.length < 3) {
-      return this.fail(s.errorLicenseShort);
     }
     if (password.length < 6) {
       return this.fail(s.errorShortPassword);
@@ -150,30 +169,65 @@ export class ClubFacade {
     if (password !== confirm) {
       return this.fail(s.errorPasswordMatch);
     }
-    const wantsAdmin = adminCode.trim().length > 0;
-    if (wantsAdmin && adminCode.trim() !== ADMIN_INVITE_CODE) {
-      return this.fail(s.errorBadAdminCode);
+    if (this.auth.hasPassword(member)) {
+      return this.fail(s.errorBadLogin);
     }
     try {
-      const user = await this.auth.register({
-        firstName,
-        lastName,
-        licenseNumber: license,
-        password,
-        role: wantsAdmin ? 'ADMIN' : 'MEMBER',
-        members: this.store().users,
-      });
+      const user = await this.auth.setPassword(member, password);
       this.adopt(user);
       await this.persist();
       this.attachWatch();
       return true;
-    } catch (error) {
-      const code = error instanceof Error ? error.message : '';
-      if (code === 'license-taken') {
-        return this.fail(s.errorLicenseTaken);
-      }
+    } catch {
       return this.fail(s.errorBadLogin);
     }
+  }
+
+  addMember(firstName: string, lastName: string, licenseNumber: string): boolean {
+    if (!this.isAdmin()) {
+      return false;
+    }
+    const first = firstName.trim();
+    const last = lastName.trim();
+    const license = licenseNumber.trim();
+    if (!first || !last || !license) {
+      return false;
+    }
+    if (
+      this.store().users.some(
+        (user) => user.licenseNumber.trim().toLowerCase() === license.toLowerCase(),
+      )
+    ) {
+      return false;
+    }
+    const member: Member = {
+      id: newId(),
+      firstName: first,
+      lastName: last,
+      displayName: memberDisplayName(first, last),
+      licenseNumber: license,
+      role: 'MEMBER',
+      status: 'MEMBER',
+      activated: false,
+    };
+    this.commit((state) => ({ ...state, users: [...state.users, member] }));
+    return true;
+  }
+
+  resetMemberPassword(userId: string): void {
+    if (!this.isAdmin()) {
+      return;
+    }
+    const users = this.store().users.map((user) => {
+      if (user.id !== userId) {
+        return user;
+      }
+      const next = { ...user, activated: false };
+      delete next.passwordHash;
+      delete next.passwordSalt;
+      return next;
+    });
+    this.commit((state) => ({ ...state, users }));
   }
 
   async logout(): Promise<void> {
@@ -708,6 +762,26 @@ function emptyState(): ClubState {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function ensureLocalMember(users: Member[]): Member[] {
+  const license = '526155';
+  if (users.some((user) => user.licenseNumber.trim() === license)) {
+    return users;
+  }
+  return [
+    ...users,
+    {
+      id: 'member-526155',
+      firstName: 'Marko',
+      lastName: 'Kvakan',
+      displayName: 'Marko Kvakan',
+      licenseNumber: license,
+      role: 'MEMBER',
+      status: 'MEMBER',
+      activated: false,
+    },
+  ];
 }
 
 async function seedLocalAdmin(): Promise<Member> {

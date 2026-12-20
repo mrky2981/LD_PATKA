@@ -29,6 +29,12 @@
     <article>
       <h2>{{ s().members }}</h2>
       <p>{{ s().membersBody }}</p>
+      <form class="member-form" [formGroup]="memberForm" (ngSubmit)="addMember()">
+        <input formControlName="firstName" [placeholder]="s().firstName" />
+        <input formControlName="lastName" [placeholder]="s().lastName" />
+        <input formControlName="licenseNumber" [placeholder]="s().licenseNumber" />
+        <button class="action" type="submit">{{ s().addMember }}</button>
+      </form>
       @for (account of members(); track account.id) {
         <div class="member">
           <strong>{{ account.displayName }}</strong>
@@ -39,6 +45,9 @@
             </button>
             <button type="button" [class.active]="isKeeper(account)" (click)="club.setHunterStatus(account.id, 'KEEPER')">
               {{ s().roleKeeper }}
+            </button>
+            <button type="button" (click)="club.resetMemberPassword(account.id)">
+              {{ s().resetPassword }}
             </button>
           </div>
         </div>

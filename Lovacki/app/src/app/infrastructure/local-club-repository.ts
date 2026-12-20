@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { ClubSnapshot, Member, StandCatalog, memberDisplayName, normalizeLicense } from '../domain';
+import { ClubSnapshot, Member, StandCatalog, findClubMember } from '../domain';
 import { hashPassword, randomSalt } from '../core/crypto';
 import { AuthSession, ClubRepository, Unsubscribe } from '../application/ports';
 
@@ -59,44 +59,37 @@ export class LocalClubRepository implements ClubRepository {
 
 @Injectable({ providedIn: 'root' })
 export class LocalAuthSession implements AuthSession {
-  async login(licenseNumber: string, password: string, members: Member[]): Promise<Member> {
-    const key = normalizeLicense(licenseNumber);
-    const user = members.find((account) => normalizeLicense(account.licenseNumber) === key);
-    if (!user?.passwordHash || !user.passwordSalt) {
-      throw new Error('bad-login');
-    }
-    if (user.passwordHash !== (await hashPassword(password, user.passwordSalt))) {
-      throw new Error('bad-login');
-    }
-    return user;
+  async findMember(
+    firstName: string,
+    lastName: string,
+    licenseNumber: string,
+    members: Member[],
+  ): Promise<Member | null> {
+    return findClubMember(members, firstName, lastName, licenseNumber);
   }
 
-  async register(input: {
-    firstName: string;
-    lastName: string;
-    licenseNumber: string;
-    password: string;
-    role: Member['role'];
-    members: Member[];
-  }): Promise<Member> {
-    const license = input.licenseNumber.trim();
-    if (
-      input.members.some((user) => normalizeLicense(user.licenseNumber) === normalizeLicense(license))
-    ) {
-      throw new Error('license-taken');
-    }
+  hasPassword(member: Member): boolean {
+    return Boolean(member.passwordHash && member.passwordSalt);
+  }
+
+  async setPassword(member: Member, password: string): Promise<Member> {
     const salt = randomSalt();
     return {
-      id: crypto.randomUUID(),
-      firstName: input.firstName.trim(),
-      lastName: input.lastName.trim(),
-      displayName: memberDisplayName(input.firstName, input.lastName),
-      licenseNumber: license,
+      ...member,
       passwordSalt: salt,
-      passwordHash: await hashPassword(input.password, salt),
-      role: input.role,
-      status: 'MEMBER',
+      passwordHash: await hashPassword(password, salt),
+      activated: true,
     };
+  }
+
+  async login(member: Member, password: string): Promise<Member> {
+    if (!member.passwordHash || !member.passwordSalt) {
+      throw new Error('bad-login');
+    }
+    if (member.passwordHash !== (await hashPassword(password, member.passwordSalt))) {
+      throw new Error('bad-login');
+    }
+    return member;
   }
 
   async logout(): Promise<void> {
